@@ -49,6 +49,32 @@ export const MainProjects: Project[] = [
     imgUrl: '/images/projects/sendsawa.png',
     liveDemo: 'https://sendsawa.com',
   },
+  {
+    id: '10',
+    stack: ['Rust', 'egui', 'wgpu', 'WebAssembly', 'Ruffle', 'MCP'],
+    title: 'Flare',
+    description:
+      'A free, open-source animation suite for Adobe Animate and Flash users, rewritten in Rust. It opens the .fla, .xfl and .swf files artists already have and runs the same editor on desktop, in the browser and on Android. I am a core contributor.',
+    impact: '180+ commits and 129k lines added in a month of open-source work',
+    keyFeatures: [
+      'Extended the flare-mcp server so AI agents can lay brush strokes and import media, with the same undo as the editor',
+      'Demoed it with an agent that traced a dance clip onto 410 keyframes through MCP',
+      'Layer effects as a node graph, raster layers and layer blend modes',
+      'Import images, video and sound into the Library and place them as clips on the timeline',
+      'Timeline editing across frames: move, copy and paint many frames at once, with colored keyframes',
+      'Read ActionScript 3 from Flash movies and patch its strings',
+      'Sixteen UI themes, pen pressure on the Eraser, Polygon tool and Merge Drawing',
+    ],
+    thoughtProcess:
+      'When Adobe announced it would discontinue Animate, a lot of animators realised their careers depended on one product. Flare gives them somewhere to go that still opens their existing project files and feels familiar.',
+    challenges:
+      'Matching how Flash and Animate behave closely enough that their files and habits carry over, across a large Rust workspace that has to build for Windows, macOS, Linux, the web and Android.',
+    solutions:
+      'Each feature goes in as a small change shared by the desktop app, the browser build, the CLI and the MCP server, so the editor and the agent tools never drift apart, with CI keeping every platform building.',
+    imgUrl: '/images/projects/flare.png',
+    liveDemo: 'https://flare-animate.github.io/Flare/',
+    githubUrl: 'https://github.com/Flare-Animate/Flare',
+  },
   // Hidden for now. Uncomment to put Gwahm back on the site.
   /* {
     id: '8',
