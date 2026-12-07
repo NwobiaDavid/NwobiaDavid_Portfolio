@@ -1,101 +1,104 @@
-import { useEffect, type MutableRefObject } from "react";
-import type Lenis from "lenis";
+import { useEffect, useRef, type MutableRefObject } from "react";
 
-// How hard the drag follows the scroll speed, and how it settles: a soft spring that
-// overshoots a little, so a section landing after a jump wobbles once like a sheet let go.
-const STIFFNESS = 0.07;
-const DAMPING = 0.84;
-// Pixels of drag per pixel scrolled in a frame, and the most it may ever reach.
-const GAIN = 1.1;
-const MAX = 90;
+// How far the seam bows per pixel the page has been pulled past a section's edge, and the
+// most it may bow.
+const BOW = 1.4;
+const MAX_BOW = 140;
+// How closely the bow follows the pull (a share of the gap closed each frame), and how fast
+// it vanishes once the page lets go and snaps.
+const FOLLOW = 0.28;
+const RELEASE = 0.55;
 
-const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+export interface SeamDrag {
+  /** The page is being pulled past the seam at the top of section `index` by `amount` px
+   *  (positive when pulled down into the next section, negative when pulled back up). */
+  pull: (index: number, amount: number) => void;
+  /** The pull ran out without moving on: ease the seam back flat. */
+  settle: () => void;
+  /** The page snapped to a section: the seam lets go and disappears at once. */
+  release: () => void;
+}
 
-/** Where two sections meet, the boundary bends with the scroll speed and the content on
- *  either side trails behind it, as if the next page were being dragged in on a sheet.
- *  Driven straight from Lenis frames: nothing re-renders, and it rests when the page does. */
-export function useSeamDrag(sectionRefs: MutableRefObject<HTMLElement[]>, lenis: Lenis | null, reduced: boolean) {
+/** While the reader pulls against a section's edge, the seam with the next section bows
+ *  toward them like a sheet being dragged, and the next section's content leans in after
+ *  it. When the pull wins and the page snaps, the seam lets go. Painted straight onto the
+ *  DOM each frame; nothing re-renders, and it sleeps when flat. */
+export function useSeamDrag(sectionRefs: MutableRefObject<HTMLElement[]>, reduced: boolean): SeamDrag {
+  const state = useRef({ index: -1, painted: -1, target: 0, value: 0, releasing: false, frame: 0 });
+  const wakeRef = useRef<() => void>(() => {});
+
+  const api = useRef<SeamDrag>({
+    pull: (index, amount) => {
+      const s = state.current;
+      if (s.index !== index) s.value = 0;
+      s.index = index;
+      s.target = amount;
+      s.releasing = false;
+      wakeRef.current();
+    },
+    settle: () => {
+      state.current.target = 0;
+      wakeRef.current();
+    },
+    release: () => {
+      state.current.target = 0;
+      state.current.releasing = true;
+      wakeRef.current();
+    },
+  });
+
   useEffect(() => {
-    if (!lenis || reduced) return;
-    const root = lenis.rootElement;
-    const els = sectionRefs.current;
+    if (reduced) return;
+    const s = state.current;
 
-    let lastY = lenis.scroll;
-    let speed = 0; // px moved last frame
-    let drag = 0; // the spring that follows it
-    let vel = 0;
-    let frame = 0;
-
-    const paint = () => {
-      const view = root.clientHeight;
-      const rootTop = root.getBoundingClientRect().top;
-      const still = Math.abs(drag) < 0.05;
-      // A dialog over the page (fixed inside a section) must not move with it.
-      const dialog = !!document.querySelector("[role=dialog], [aria-modal=true]");
-
-      els.forEach((el, i) => {
-        const body = el.firstElementChild as HTMLElement | null;
-        const seam = el.querySelector<SVGPathElement>("[data-seam-path]");
-        const shade = el.querySelector<SVGPathElement>("[data-seam-shade]");
-        if (still || dialog) {
-          if (body) body.style.transform = "";
-          if (seam) seam.parentElement!.style.opacity = "0";
-          return;
-        }
-        const rect = el.getBoundingClientRect();
-        // Weight by how close this section's top edge is to the screen: the seam on
-        // screen drags most, sections far away hardly move.
-        const edge = (rect.top - rootTop) / view; // 0 at the top of the screen, 1 at the bottom
-        const near = 1 - clamp(Math.abs(edge - 0.5) - 0.5, 0, 1);
-        // The section entering trails the scroll; the one leaving above it lags half as much.
-        const lag = drag * (0.55 + 0.45 * near);
-        const stretch = 1 + Math.min(0.04, Math.abs(drag) * 0.0005) * near;
-        if (body) {
-          body.style.transformOrigin = drag > 0 ? "50% 0%" : "50% 100%";
-          body.style.transform = `translate3d(0, ${lag * 0.6}px, 0) scaleY(${stretch})`;
-        }
-        if (i === 0 || !seam || !shade) return;
-        // The boundary bows back against the direction of travel, trailing like the content.
-        const bend = drag * near;
-        const w = 1000;
-        const mid = 60;
-        const line = `M0 ${mid} Q${w / 2} ${mid + clamp(bend * 2, -110, 110)} ${w} ${mid}`;
-        seam.setAttribute("d", line);
-        shade.setAttribute("d", `${line} L${w} ${mid} L0 ${mid} Z`);
-        seam.parentElement!.style.opacity = String(clamp(Math.abs(bend) / 18, 0, 1));
-      });
+    const paint = (index: number, value: number) => {
+      const el = sectionRefs.current[index];
+      if (!el) return;
+      const svg = el.querySelector<SVGSVGElement>("svg.seam");
+      const line = el.querySelector<SVGPathElement>("[data-seam-path]");
+      const shade = el.querySelector<SVGPathElement>("[data-seam-shade]");
+      const body = el.firstElementChild as HTMLElement | null;
+      const bow = Math.max(-MAX_BOW, Math.min(MAX_BOW, value * BOW));
+      const flat = Math.abs(bow) < 0.5;
+      if (line && shade && svg) {
+        // Pulled down, the next sheet rises in the middle; pulled up, the seam sags.
+        const d = `M0 60 Q500 ${60 - bow * 2} 1000 60`;
+        line.setAttribute("d", d);
+        shade.setAttribute("d", `${d} Z`);
+        svg.style.opacity = flat ? "0" : String(Math.min(1, Math.abs(bow) / 12));
+      }
+      if (body) body.style.transform = flat ? "" : `translate3d(0, ${-bow * 0.35}px, 0)`;
     };
 
     const tick = () => {
-      const y = lenis.scroll;
-      speed = y - lastY;
-      lastY = y;
-      const target = clamp(speed * GAIN, -MAX, MAX);
-      vel = (vel + (target - drag) * STIFFNESS) * DAMPING;
-      drag += vel;
-      paint();
-      if (Math.abs(drag) < 0.05 && Math.abs(vel) < 0.05 && Math.abs(speed) < 0.05) {
-        drag = 0;
-        vel = 0;
-        paint();
-        frame = 0;
+      if (s.releasing) s.value *= RELEASE;
+      else s.value += (s.target - s.value) * FOLLOW;
+      const done = Math.abs(s.value - s.target) < 0.3 && Math.abs(s.target) < 0.3;
+      if (done) s.value = 0;
+      // A pull moved on to another seam: flatten the one it left.
+      if (s.painted >= 0 && s.painted !== s.index) paint(s.painted, 0);
+      s.painted = s.index;
+      paint(s.index, s.value);
+      if (done) {
+        s.frame = 0;
+        s.releasing = false;
         return;
       }
-      frame = requestAnimationFrame(tick);
+      s.frame = requestAnimationFrame(tick);
     };
 
-    const wake = () => {
-      if (!frame) frame = requestAnimationFrame(tick);
+    wakeRef.current = () => {
+      if (!s.frame && s.index >= 0) s.frame = requestAnimationFrame(tick);
     };
-    const off = lenis.on("scroll", wake);
 
     return () => {
-      off();
-      cancelAnimationFrame(frame);
-      els.forEach((el) => {
-        const body = el.firstElementChild as HTMLElement | null;
-        if (body) body.style.transform = "";
-      });
+      cancelAnimationFrame(s.frame);
+      s.frame = 0;
+      s.value = 0;
+      if (s.index >= 0) paint(s.index, 0);
+      wakeRef.current = () => {};
     };
-  }, [lenis, reduced, sectionRefs]);
+  }, [reduced, sectionRefs]);
+
+  return api.current;
 }

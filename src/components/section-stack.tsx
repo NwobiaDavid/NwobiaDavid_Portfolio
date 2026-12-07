@@ -47,13 +47,11 @@ const offsetWithin = (el: HTMLElement, root: HTMLElement) => {
 // A snap leaves at full pull and decelerates hard into place, like a magnet catching:
 // an exponential curve covers most of the distance in the first few frames.
 const magnet = (t: number) => (1 - 2 ** (-12 * t)) / (1 - 2 ** -12);
-// A section jump eases in more gently and takes longer, so the seam drag has time to show.
-const slide = (t: number) => (1 - 2 ** (-6 * t)) / (1 - 2 ** -6);
 
 // How far the wheel must push against a section's edge, as a share of the screen, before
 // the page moves on (about three notches of a mouse wheel), and how much the page gives
 // while it pushes.
-const PULL = 0.3;
+const PULL = 0.4;
 const GIVE = 0.35;
 
 // The site's --ease-in-out, for longer trips started from the sidebar or a link.
@@ -76,7 +74,7 @@ export default function SectionStack() {
   const stackRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<HTMLElement[]>([]);
   const current = Math.max(0, sectionIndex(pathname));
-  useSeamDrag(sectionRefs, lenis, reduced);
+  const seam = useSeamDrag(sectionRefs, reduced);
 
   // The path the URL holds, updated the moment the scroll rewrites it.
   const urlPath = useRef(pathname);
@@ -104,7 +102,7 @@ export default function SectionStack() {
           >
             <Page />
             {i > 0 && (
-              // The seam with the section above, bent by useSeamDrag while the page moves.
+              // The seam with the section above, bowed by useSeamDrag while the reader pulls past it.
               <svg
                 aria-hidden
                 viewBox="0 0 1000 120"
@@ -261,6 +259,8 @@ export default function SectionStack() {
       pull = 0;
       pullFrom = null;
       window.clearTimeout(pullTimer);
+      // The pull won: the seam lets go as the page snaps.
+      seam.release();
       if (Math.abs(point.y - lenis.scroll) < 1) {
         rest = point;
         return;
@@ -285,7 +285,7 @@ export default function SectionStack() {
       const r = ranges()[index];
       const y = end ? r.end : r.start;
       const dist = Math.min(1, Math.abs(y - lenis.scroll) / view());
-      glideTo({ y, index, end }, 0.8 + 0.35 * dist, slide);
+      glideTo({ y, index, end }, 0.3 + 0.15 * dist, magnet);
     };
 
     // Not pushed hard enough to leave: settle back onto the edge. Not locked, so the
@@ -294,6 +294,7 @@ export default function SectionStack() {
       const from = pullFrom;
       pull = 0;
       pullFrom = null;
+      seam.settle();
       if (!from || glide !== null) return;
       lenis.scrollTo(from.y, {
         duration: 0.35,
@@ -345,9 +346,10 @@ export default function SectionStack() {
         snapTo(...next);
         return;
       }
-      // The page gives a little as the push builds, so the resistance is visible.
+      // The page gives a little as the push builds, and the seam ahead bows with it.
       lenis.scrollTo(edge + pull * GIVE, { programmatic: false, lerp: 0.25 });
-      pullTimer = window.setTimeout(springBack, 240);
+      seam.pull(dy > 0 ? i + 1 : i, pull * GIVE);
+      pullTimer = window.setTimeout(springBack, 320);
     };
 
     // Nested scroll areas keep the wheel while they can still move.
@@ -444,7 +446,12 @@ export default function SectionStack() {
         const y = lenis.targetScroll;
         // Dragging past the section's edge meets resistance, so it takes intent to leave.
         const outside = (deltaY > 0 && y + deltaY > end) || (deltaY < 0 && y + deltaY < start);
-        lenis.scrollTo(y + (outside ? deltaY * 0.45 : deltaY), { immediate: true, force: true });
+        const to = y + (outside ? deltaY * 0.45 : deltaY);
+        lenis.scrollTo(to, { immediate: true, force: true });
+        // Past an edge, the seam there bows with the finger.
+        if (to > end && touch.from + 1 < els.length) seam.pull(touch.from + 1, to - end);
+        else if (to < start && touch.from > 0) seam.pull(touch.from, to - start);
+        else seam.settle();
         const dt = now - touch.t;
         if (dt > 0) touch.v = touch.v * 0.3 + (deltaY / dt) * 0.7;
         touch.t = now;
