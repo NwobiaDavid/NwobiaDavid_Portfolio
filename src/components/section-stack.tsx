@@ -47,6 +47,8 @@ const offsetWithin = (el: HTMLElement, root: HTMLElement) => {
 // A snap leaves at full pull and decelerates hard into place, like a magnet catching:
 // an exponential curve covers most of the distance in the first few frames.
 const magnet = (t: number) => (1 - 2 ** (-12 * t)) / (1 - 2 ** -12);
+// A section jump eases in more gently and takes longer, so the seam drag has time to show.
+const slide = (t: number) => (1 - 2 ** (-6 * t)) / (1 - 2 ** -6);
 
 // How far the wheel must push against a section's edge, as a share of the screen, before
 // the page moves on (about three notches of a mouse wheel), and how much the page gives
@@ -283,7 +285,7 @@ export default function SectionStack() {
       const r = ranges()[index];
       const y = end ? r.end : r.start;
       const dist = Math.min(1, Math.abs(y - lenis.scroll) / view());
-      glideTo({ y, index, end }, 0.3 + 0.15 * dist, magnet);
+      glideTo({ y, index, end }, 0.8 + 0.35 * dist, slide);
     };
 
     // Not pushed hard enough to leave: settle back onto the edge. Not locked, so the

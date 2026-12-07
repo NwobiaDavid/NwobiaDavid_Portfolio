@@ -3,8 +3,8 @@ import type Lenis from "lenis";
 
 // How hard the drag follows the scroll speed, and how it settles: a soft spring that
 // overshoots a little, so a section landing after a jump wobbles once like a sheet let go.
-const STIFFNESS = 0.14;
-const DAMPING = 0.72;
+const STIFFNESS = 0.07;
+const DAMPING = 0.84;
 // Pixels of drag per pixel scrolled in a frame, and the most it may ever reach.
 const GAIN = 1.1;
 const MAX = 90;
