@@ -4,6 +4,7 @@ import { useReducedMotion } from "framer-motion";
 import type { VirtualScrollData } from "lenis";
 import { sections, sectionIndex, type SectionPath } from "@/constants/sections";
 import { useLenis } from "@/hooks/use-smooth-scroll";
+import { useSeamDrag } from "@/hooks/use-seam-drag";
 import Home from "@/pages/home";
 import Experiences from "@/pages/experiences";
 import Projects from "@/pages/projects";
@@ -73,6 +74,7 @@ export default function SectionStack() {
   const stackRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<HTMLElement[]>([]);
   const current = Math.max(0, sectionIndex(pathname));
+  useSeamDrag(sectionRefs, lenis, reduced);
 
   // The path the URL holds, updated the moment the scroll rewrites it.
   const urlPath = useRef(pathname);
@@ -96,9 +98,27 @@ export default function SectionStack() {
             ref={(el) => {
               if (el) sectionRefs.current[i] = el;
             }}
-            className="snap-section flex min-h-[var(--section-h)] flex-col"
+            className="snap-section relative flex min-h-[var(--section-h)] flex-col"
           >
             <Page />
+            {i > 0 && (
+              // The seam with the section above, bent by useSeamDrag while the page moves.
+              <svg
+                aria-hidden
+                viewBox="0 0 1000 120"
+                preserveAspectRatio="none"
+                className="seam pointer-events-none absolute overflow-visible inset-x-0 -top-[60px] h-[120px] w-full opacity-0"
+              >
+                <path data-seam-shade d="M0 60 L1000 60 Z" className="fill-foreground/[0.04]" />
+                <path
+                  data-seam-path
+                  d="M0 60 Q500 60 1000 60"
+                  vectorEffect="non-scaling-stroke"
+                  className="fill-none stroke-foreground/25"
+                  strokeWidth={1}
+                />
+              </svg>
+            )}
           </section>
         );
       }),
